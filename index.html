@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Mario Jump - permainan lompat sederhana. Hindari rintangan dan kumpulkan koin!">
+  <title>Mario Jump</title>
+  <style>
+    :root {
+      font-family: "Trebuchet MS", Arial, sans-serif;
+      color: #fff;
+      background: #58a8ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      background:
+        linear-gradient(180deg, #70bdff 0 68%, #67c96b 68% 74%, #b86f38 74%);
+    }
+    .cloud {
+      position: fixed;
+      width: 110px;
+      height: 28px;
+      border-radius: 30px;
+      background: rgba(255,255,255,.9);
+      box-shadow: 38px -18px 0 4px rgba(255,255,255,.9), 75px 2px 0 -2px rgba(255,255,255,.9);
+      opacity: .85;
+    }
+    .cloud.one { top: 12%; left: 8%; }
+    .cloud.two { top: 20%; right: 10%; transform: scale(.75); }
+    .game-card {
+      position: relative;
+      z-index: 1;
+      width: min(92vw, 760px);
+      text-align: center;
+    }
+    .title-row {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      color: #fff;
+      font-size: clamp(1.8rem, 5vw, 3rem);
+      letter-spacing: 2px;
+      line-height: 1;
+      text-shadow: 4px 4px 0 #c93434, 7px 7px 0 #1a1a1a;
+    }
+    .scores {
+      display: flex;
+      gap: 8px;
+      padding: 7px 10px;
+      border: 3px solid #1d1d1d;
+      border-radius: 12px;
+      background: #fff;
+      color: #222;
+      font-weight: 900;
+      box-shadow: 4px 4px 0 #1d1d1d;
+    }
+    .scores span + span { padding-left: 8px; border-left: 2px solid #ddd; }
+    #game {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 5px solid #1d1d1d;
+      border-radius: 16px;
+      background: #70bdff;
+      box-shadow: 8px 10px 0 rgba(26,26,26,.25);
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 18px;
+    }
+    button {
+      min-width: 180px;
+      padding: 12px 22px;
+      border: 4px solid #1d1d1d;
+      border-radius: 12px;
+      background: #ef3434;
+      color: #fff;
+      font: 900 1.05rem "Trebuchet MS", Arial, sans-serif;
+      box-shadow: 0 6px 0 #1d1d1d;
+      cursor: pointer;
+    }
+    button:active {
+      transform: translateY(5px);
+      box-shadow: 0 1px 0 #1d1d1d;
+    }
+    button.secondary {
+      min-width: 130px;
+      background: #f6c744;
+      color: #262626;
+    }
+    .hint {
+      margin: 14px 0 0;
+      font-weight: 800;
+      text-shadow: 2px 2px 0 #28713a;
+    }
+    @media (max-width: 520px) {
+      .title-row { align-items: center; }
+      h1 { max-width: 220px; text-align: left; }
+      .scores { flex-direction: column; gap: 2px; text-align: right; }
+      .scores span + span { padding-left: 0; border-left: 0; }
+      .controls { gap: 8px; }
+      button { min-width: 0; flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="cloud one"></div>
+  <div class="cloud two"></div>
+  <main class="game-card">
+    <div class="title-row">
+      <h1>MARIO TUR</h1>
+      <div class="scores" aria-label="Status skor">
+        <span>KOIN <b id="coins">0</b></span>
+        <span>REKOR <b id="best">0</b></span>
+      </div>
+    </div>
+    <canvas id="game" width="760" height="420" aria-label="Arena permainan Mario Tur"></canvas>
+    <div class="controls">
+      <button id="jump-button" type="button">LOMPAT!</button>
+      <button id="restart-button" class="secondary" type="button">ULANG</button>
+    </div>
+    <p class="hint">Tekan Spasi, ↑, atau tombol Lompat</p>
+  </main>
+
+  <script>
+    const canvas = document.querySelector("#game");
+    const ctx = canvas.getContext("2d");
+    const coinsText = document.querySelector("#coins");
+    const bestText = document.querySelector("#best");
+    const jumpButton = document.querySelector("#jump-button");
+    const restartButton = document.querySelector("#restart-button");
+    const marioImage = new Image();
+    marioImage.src = "mariotur.png";
+    marioImage.onerror = () => console.error("Gambar karakter tidak dapat dimuat: mariotur.png");
+    const coinImage = new Image();
+    coinImage.src = "greentea-picture.jpg";
+    coinImage.onerror = () => console.error("Gambar koin tidak dapat dimuat: greentea-picture.jpg");
+    const jumpSound = new Audio("mario-jump-sound.mp3");
+    jumpSound.preload = "auto";
+    jumpSound.onerror = () => console.error("Efek suara tidak dapat dimuat: mario-jump-sound.mp3");
+    const deathSound = new Audio("super-mario-death-sound-sound-effect.mp3");
+    deathSound.preload = "auto";
+    deathSound.onerror = () => console.error("Efek suara tidak dapat dimuat: super-mario-death-sound-sound-effect.mp3");
+
+    const groundY = 338;
+    let mario;
+    let obstacles;
+    let coins;
+    let particles;
+    let score;
+    let best = Number(localStorage.getItem("marioJumpBest")) || 0;
+    let speed;
+    let gameOver;
+    let started;
+    let animationId;
+    let frameCount;
+    let lastTime;
+    let deathSoundTimeout;
+
+    function resetGame() {
+      cancelAnimationFrame(animationId);
+      mario = { x: 110, y: groundY - 112, width: 45, height: 112, vy: 0, grounded: true };
+      obstacles = [];
+      coins = [];
+      particles = [];
+      score = 0;
+      speed = 5;
+      gameOver = false;
+      started = true;
+      frameCount = 0;
+      lastTime = performance.now();
+      coinsText.textContent = "0";
+      bestText.textContent = best;
+      animationId = requestAnimationFrame(loop);
+    }
+
+    function jump() {
+      if (gameOver) {
+        resetGame();
+      }
+      if (mario.grounded) {
+        jumpSound.currentTime = 0;
+        jumpSound.play().catch(error => console.error("Efek suara lompat gagal diputar:", error));
+        mario.vy = -15.5;
+        mario.grounded = false;
+      }
+    }
+
+    function spawnObstacle() {
+      const type = Math.random() > 0.72 ? "pipe" : "block";
+      const height = type === "pipe" ? 58 : 44;
+      obstacles.push({ x: canvas.width + 20, y: groundY - height, width: type === "pipe" ? 54 : 46, height, type });
+    }
+
+    function spawnCoin() {
+      const y = groundY - 115 - Math.random() * 95;
+      coins.push({ x: canvas.width + 30, y, width: 30, height: 40, angle: 0 });
+    }
+
+    function addParticles(x, y) {
+      for (let i = 0; i < 8; i++) {
+        particles.push({
+          x, y,
+          vx: (Math.random() - 0.5) * 7,
+          vy: -2 - Math.random() * 5,
+          life: 30
+        });
+      }
+    }
+
+    function overlaps(a, b) {
+      return a.x < b.x + b.width &&
+             a.x + a.width > b.x &&
+             a.y < b.y + b.height &&
+             a.y + a.height > b.y;
+    }
+
+    function update(delta) {
+      const step = delta / 16.67;
+      frameCount += step;
+      speed = Math.min(9.5, 5 + score * 0.018);
+
+      mario.vy += 0.86 * step;
+      mario.y += mario.vy * step;
+      if (mario.y >= groundY - mario.height) {
+        mario.y = groundY - mario.height;
+        mario.vy = 0;
+        mario.grounded = true;
+      }
+
+      if (frameCount > 95) {
+        spawnObstacle();
+        frameCount = 0;
+      }
+      if (Math.floor(frameCount) % 145 === 0 && Math.random() > 0.25) spawnCoin();
+
+      obstacles.forEach(object => object.x -= speed * step);
+      coins.forEach(coin => {
+        coin.x -= speed * step;
+        coin.angle += 0.12 * step;
+      });
+      particles.forEach(p => {
+        p.x += p.vx * step;
+        p.y += p.vy * step;
+        p.vy += 0.25 * step;
+        p.life -= step;
+      });
+
+      obstacles = obstacles.filter(object => object.x + object.width > -10);
+      coins = coins.filter(coin => coin.x + coin.width / 2 > -10);
+      particles = particles.filter(p => p.life > 0);
+
+      for (const coin of coins) {
+        const coinBox = {
+          x: coin.x - coin.width / 2,
+          y: coin.y - coin.height / 2,
+          width: coin.width,
+          height: coin.height
+        };
+        if (!coin.collected && overlaps(mario, coinBox)) {
+          coin.collected = true;
+          score += 10;
+          coinsText.textContent = Math.floor(score / 10);
+          addParticles(coin.x, coin.y);
+        }
+      }
+      coins = coins.filter(coin => !coin.collected);
+
+      for (const object of obstacles) {
+        const hitBox = { x: object.x + 6, y: object.y + 5, width: object.width - 12, height: object.height - 5 };
+        if (overlaps(mario, hitBox)) endGame();
+      }
+    }
+
+    function endGame() {
+      if (gameOver) return;
+      gameOver = true;
+      clearTimeout(deathSoundTimeout);
+      deathSound.pause();
+      deathSound.currentTime = 0;
+      deathSound.play().catch(error => console.error("Efek suara kematian gagal diputar:", error));
+      deathSoundTimeout = setTimeout(() => {
+        deathSound.pause();
+        deathSound.currentTime = 0;
+      }, 4000);
+      if (score > best) {
+        best = score;
+        localStorage.setItem("marioJumpBest", best);
+      }
+      bestText.textContent = best;
+    }
+
+    function drawCloud(x, y, scale = 1) {
+      ctx.fillStyle = "rgba(255,255,255,.95)";
+      ctx.beginPath();
+      ctx.arc(x, y, 18 * scale, 0, Math.PI * 2);
+      ctx.arc(x + 24 * scale, y - 10 * scale, 24 * scale, 0, Math.PI * 2);
+      ctx.arc(x + 52 * scale, y, 19 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(x - 2 * scale, y, 56 * scale, 17 * scale);
+    }
+
+    function drawMario() {
+      if (marioImage.complete && marioImage.naturalWidth > 0) {
+        ctx.drawImage(marioImage, mario.x, mario.y, mario.width, mario.height);
+      }
+    }
+
+    function drawObstacle(object) {
+      if (object.type === "pipe") {
+        ctx.fillStyle = "#32a852";
+        ctx.fillRect(object.x + 8, object.y + 14, object.width - 16, object.height - 14);
+        ctx.fillRect(object.x, object.y, object.width, 18);
+        ctx.fillStyle = "#84d65a";
+        ctx.fillRect(object.x + 12, object.y + 18, 8, object.height - 18);
+        ctx.fillRect(object.x + 4, object.y + 4, 8, 10);
+      } else {
+        ctx.fillStyle = "#c98b3c";
+        ctx.fillRect(object.x, object.y, object.width, object.height);
+        ctx.strokeStyle = "#7c5029";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(object.x + 2, object.y + 2, object.width - 4, object.height - 4);
+        ctx.beginPath();
+        ctx.moveTo(object.x + object.width / 2, object.y);
+        ctx.lineTo(object.x + object.width / 2, object.y + object.height);
+        ctx.moveTo(object.x, object.y + object.height / 2);
+        ctx.lineTo(object.x + object.width, object.y + object.height / 2);
+        ctx.stroke();
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#70bdff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      drawCloud(80, 90, .8);
+      drawCloud(560, 65, 1);
+
+      ctx.fillStyle = "#67c96b";
+      ctx.fillRect(0, groundY - 14, canvas.width, 14);
+      ctx.fillStyle = "#55a64d";
+      for (let x = 0; x < canvas.width; x += 32) {
+        ctx.fillRect(x, groundY - 18, 18, 8);
+      }
+      ctx.fillStyle = "#b86f38";
+      ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+      ctx.fillStyle = "#d49a61";
+      for (let x = 8; x < canvas.width; x += 34) {
+        ctx.fillRect(x, groundY + 20, 10, 10);
+      }
+
+      coins.forEach(coin => {
+        if (coinImage.complete && coinImage.naturalWidth > 0) {
+          const width = Math.max(8, Math.abs(Math.cos(coin.angle)) * coin.width);
+          ctx.drawImage(coinImage, coin.x - width / 2, coin.y - coin.height / 2, width, coin.height);
+        }
+      });
+
+      obstacles.forEach(drawObstacle);
+      drawMario();
+
+      particles.forEach(p => {
+        ctx.globalAlpha = Math.max(0, p.life / 30);
+        ctx.fillStyle = "#ffd83d";
+        ctx.fillRect(p.x, p.y, 6, 6);
+        ctx.globalAlpha = 1;
+      });
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(0,0,0,.55)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.font = "900 44px Trebuchet MS";
+        ctx.fillText("GAME OVER", canvas.width / 2, 180);
+        ctx.font = "900 22px Trebuchet MS";
+        ctx.fillText("Tekan Lompat untuk bermain lagi", canvas.width / 2, 220);
+      }
+    }
+
+    function loop(now) {
+      const delta = Math.min(32, now - lastTime);
+      lastTime = now;
+      if (!gameOver) update(delta);
+      draw();
+      animationId = requestAnimationFrame(loop);
+    }
+
+    document.addEventListener("keydown", event => {
+      if (event.code === "Space" || event.code === "ArrowUp") {
+        event.preventDefault();
+        jump();
+      }
+    });
+    jumpButton.addEventListener("click", jump);
+    restartButton.addEventListener("click", resetGame);
+    canvas.addEventListener("pointerdown", jump);
+
+    bestText.textContent = best;
+    resetGame();
+  </script>
+</body>
+</html>
